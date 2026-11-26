@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project (if uploaded as a zip)
+        run: |
+          ZIP=$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | head -1)
+          if [ -n "$ZIP" ]; then
+            echo "Found $ZIP, extracting..."
+            mkdir -p _src
+            unzip -o -q "$ZIP" -d _src
+            DIR=$(dirname "$(find _src -name settings.gradle.kts | head -1)")
+          else
+            DIR=$(dirname "$(find . -name settings.gradle.kts -not -path "./.git/*" | head -1)")
+          fi
+          if [ -z "$DIR" ] || [ ! -f "$DIR/settings.gradle.kts" ]; then
+            echo "Could not find settings.gradle.kts"; exit 1
+          fi
+          echo "Project folder: $DIR"
+          echo "PROJECT_DIR=$DIR" >> $GITHUB_ENV
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Rename APK
+        run: cp "$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk" PlainPDF.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: PlainPDF build ${{ github.run_number }}
+          files: PlainPDF.apk
+          make_latest: true
